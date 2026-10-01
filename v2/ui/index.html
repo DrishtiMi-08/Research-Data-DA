@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Data Discovery</title>
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <main>
+    <h1>Research data discovery</h1>
+    <p class="muted">Describe your project, see the papers found, then the datasets those papers used. Nothing is downloaded until you confirm.</p>
+
+    <section class="panel">
+      <label>Project keywords or description
+        <textarea id="topic" rows="3" placeholder="e.g. hybrid quantum machine learning and hardware security for EV battery management"></textarea>
+      </label>
+      <div class="row">
+        <label>API key <input id="apiKey" type="password" autocomplete="off" placeholder="X-API-Key"></label>
+        <label>Papers to read
+          <select id="limit">
+            <option value="10">10</option>
+            <option value="20" selected>20</option>
+            <option value="30">30</option>
+            <option value="50">50</option>
+          </select>
+        </label>
+        <button id="searchBtn">Search</button>
+      </div>
+      <details class="existing">
+        <summary>Open an earlier search</summary>
+        <div class="row">
+          <label>Job ID <input id="jobId" type="text" autocomplete="off"></label>
+          <button id="loadBtn" class="secondary">Open</button>
+        </div>
+      </details>
+      <p id="loadMsg" class="muted"></p>
+      <p id="queries" class="muted"></p>
+    </section>
+
+    <section class="panel" id="tabs" hidden>
+      <div class="tabbar">
+        <button id="tab-papers" class="tab active">Research papers</button>
+        <button id="tab-datasets" class="tab">Datasets</button>
+      </div>
+
+      <div id="panel-papers">
+        <p class="muted">Every paper found, in order of relevance. "Read" shows whether the full text or only the abstract was available: datasets are often named only in the full text.</p>
+        <table id="papersTable">
+          <thead><tr><th>#</th><th>Paper</th><th>Year</th><th>Read</th><th>Datasets named</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div id="panel-datasets" hidden>
+        <h2>1. Datasets found</h2>
+        <table id="resultsTable">
+          <thead><tr><th></th><th>Dataset</th><th>Status</th><th>Source</th><th>Papers</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button id="previewBtn" disabled>Preview selected downloads</button>
+        <p class="muted">Only PUBLIC datasets on Kaggle, HuggingFace, Zenodo or GitHub can be downloaded automatically. Others show a link to open manually.</p>
+
+        <div id="previewPanel" hidden>
+          <h2>2. Review before downloading</h2>
+          <div id="previewCards"></div>
+          <label class="ack"><input type="checkbox" id="ackBox"> I have reviewed the sizes, licenses and terms above and want to download these datasets.</label>
+          <div class="row">
+            <button id="confirmBtn" disabled>Confirm download</button>
+            <button id="cancelBtn" class="secondary">Cancel</button>
+          </div>
+        </div>
+
+        <div id="progressPanel" hidden>
+          <h2>3. Downloads</h2>
+          <div id="progressList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

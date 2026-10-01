@@ -1,0 +1,13 @@
+google-genai
+python-dotenv
+requests
+kaggle
+fastapi
+uvicorn
+pypdf
+fonttools
+sqlalchemy>=2.0
+psycopg[binary]
+alembic
+celery
+redis

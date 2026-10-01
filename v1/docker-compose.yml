@@ -1,0 +1,51 @@
+# Secrets (API keys, POSTGRES_PASSWORD, API_KEY) come from v1/.env -- never baked into images.
+# POSTGRES_PASSWORD has no default: compose refuses to start without one.
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://research:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in v1/.env}@postgres:5432/research
+    REDIS_URL: redis://redis:6379/0
+    # Shared per-minute budgets (Redis-backed) so parallel workers don't trip provider limits.
+    GEMINI_RPM: ${GEMINI_RPM:-5}
+    GITHUB_RPM: ${GITHUB_RPM:-9}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: research
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in v1/.env}
+      POSTGRES_DB: research
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U research"]
+      interval: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 15
+
+  api:
+    <<: *app
+    command: sh -c "alembic upgrade head && uvicorn api:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *app
+    command: celery -A tasks:celery_app worker --loglevel=info --concurrency=4
+
+volumes:
+  pgdata:
+
