@@ -1,0 +1,25 @@
+google-genai
+python-dotenv
+requests
+kaggle
+fastapi
+uvicorn
+python-multipart
+pypdf
+fonttools
+beautifulsoup4
+sqlalchemy>=2.0
+psycopg[binary]
+alembic
+celery
+redis
+huggingface_hub
+argon2-cffi
+authlib
+itsdangerous
+httpx
+email-validator
+# Embedding reranker (CPU only). The Dockerfile installs torch from the CPU
+# wheel index first so this does not pull the multi-GB CUDA build.
+torch
+sentence-transformers

@@ -1,0 +1,72 @@
+{
+  "topic": "synthesizing hybrid quantum machine learning and hardware security for EV battery",
+  "notes": "Ground truth supplied by the user from their own capstone literature search. 'datasets' are the public datasets each paper actually used; 'indexed' is our expectation of whether scholarly search engines know the paper at all (false means only PDF upload or a known-paper entry can surface it).",
+  "papers": [
+    {
+      "key": "mutua2025_anomaly",
+      "title": "Quantum-Enhanced Battery Anomaly Detection in Smart Transportation Systems",
+      "doi": "10.3390/app15179452",
+      "year": 2025,
+      "venue": "Applied Sciences (MDPI)",
+      "datasets": ["NASA PCoE battery dataset", "CALCE battery dataset"],
+      "dataset_notes": "CALCE appears only in the body (section 4), not the abstract. MDPI blocks PDF downloads; the HTML article page is open access.",
+      "indexed": true
+    },
+    {
+      "key": "anggita2025_hqml",
+      "title": "Framework for Early Prediction of Lithium-Ion Battery Lifetime: A Hybrid Quantum-Classical Approach",
+      "doi": "10.62411/jimat.v2i2.15055",
+      "year": 2025,
+      "venue": "Journal of Multiscale Materials Informatics",
+      "datasets": ["MIT Battery Degradation Dataset"],
+      "dataset_notes": "Named in the abstract. Small journal; likely not indexed by Semantic Scholar/OpenAlex.",
+      "indexed": false
+    },
+    {
+      "key": "mutua2025_thermal",
+      "title": "Quantum Machine Learning for Battery Health and Thermal Risk Prediction",
+      "doi": null,
+      "url": "https://arrow.tudublin.ie/saml/26",
+      "year": 2025,
+      "venue": "SAML-25 Workshop (TU Dublin)",
+      "datasets": ["NASA PCoE battery dataset"],
+      "dataset_notes": "Workshop paper in an institutional repository; cited by mutua2025_anomaly (ref 46 is a sibling paper). Found only via citation expansion or known-paper entry.",
+      "indexed": false
+    },
+    {
+      "key": "mutua2025_mcaas",
+      "title": "Quantum Machine Learning for EV Mobile Charging Prediction",
+      "doi": "10.1109/UPEC65436.2025.11279729",
+      "year": 2025,
+      "venue": "UPEC 2025 (IEEE)",
+      "datasets": [],
+      "dataset_notes": "Synthetic simulation only; a correct answer is 'no public dataset'.",
+      "indexed": true
+    },
+    {
+      "key": "valizadeh2024_review",
+      "title": "Machine Learning in Lithium-Ion Battery: Applications, Challenges, and Future Trends",
+      "doi": "10.1007/s42979-024-03046-2",
+      "year": 2024,
+      "venue": "SN Computer Science",
+      "datasets": [],
+      "dataset_notes": "Review; 'Data sharing is not applicable'. Mentions NASA data in a table but does not use it.",
+      "indexed": true
+    },
+    {
+      "key": "sivakumar2025_qkmeans",
+      "title": "Real-Time Quantum Machine Learning-Based Anomaly Detection for Lithium-Ion Battery Packs and Identification of Defective Cell",
+      "doi": "10.1109/ICEPE65965.2025.11139777",
+      "year": 2025,
+      "venue": "ICEPE 2025 (IEEE)",
+      "datasets": [],
+      "dataset_notes": "Own hardware testbed; no public dataset.",
+      "indexed": true
+    }
+  ],
+  "dataset_aliases": {
+    "NASA PCoE battery dataset": ["nasa", "b0005", "b0006", "prognostics center of excellence", "pcoe"],
+    "CALCE battery dataset": ["calce"],
+    "MIT Battery Degradation Dataset": ["mit battery", "severson", "124 cells", "mit dataset"]
+  }
+}

@@ -1,0 +1,11 @@
+# Local development only (docker compose loads this file automatically).
+# Exposes Postgres and Redis on localhost so the integration tests on the host
+# can reach them. Bound to 127.0.0.1: not reachable from the network.
+# Do NOT deploy this file.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:25432:5432"
+  redis:
+    ports:
+      - "127.0.0.1:26379:6379"

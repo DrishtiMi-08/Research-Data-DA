@@ -1,0 +1,70 @@
+# Secrets (API keys, POSTGRES_PASSWORD, API_KEY) come from v3/.env -- never baked into images.
+# POSTGRES_PASSWORD has no default: compose refuses to start without one.
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://research:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in v3/.env}@postgres:5432/research
+    REDIS_URL: redis://redis:6379/0
+    # Shared per-minute budgets (Redis-backed) so parallel workers don't trip provider limits.
+    GEMINI_RPM: ${GEMINI_RPM:-5}
+    GITHUB_RPM: ${GITHUB_RPM:-9}
+    ARXIV_RPM: ${ARXIV_RPM:-20}
+    DOWNLOAD_DIR: /data/downloads
+    UPLOAD_DIR: /data/uploads
+    # Optional but recommended: OpenAlex's polite pool (faster, own rate budget). Set in .env.
+    OPENALEX_MAILTO: ${OPENALEX_MAILTO:-}
+    OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+    MIN_RELEVANCE: ${MIN_RELEVANCE:-0.35}
+    DOWNLOAD_HOST_LABEL: ${DOWNLOAD_HOST_LABEL:-v3/downloads (the downloads folder next to docker-compose.yml)}
+    # Accounts: where links in emails and OAuth redirects point, and cookie flags.
+    FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+    PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    SEARCH_QUOTA_PER_DAY: ${SEARCH_QUOTA_PER_DAY:-20}
+    MAX_DOWNLOAD_MB: ${MAX_DOWNLOAD_MB:-2048}
+  volumes:
+    - ./downloads:/data/downloads   # downloaded datasets appear in v3/downloads on the host
+    - ./uploads:/data/uploads       # PDFs the user uploads
+    - hfcache:/data/hf-cache        # embedding model, downloaded once
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: research
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in v3/.env}
+      POSTGRES_DB: research
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U research"]
+      interval: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 15
+
+  api:
+    <<: *app
+    command: sh -c "alembic upgrade head && uvicorn api:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *app
+    command: celery -A tasks:celery_app worker --loglevel=info --concurrency=4
+
+volumes:
+  pgdata:
+  hfcache:
+
