@@ -35,7 +35,7 @@ def test_expand_queries_uses_llm_only_with_opt_in_then_falls_back(monkeypatch):
     topic = "synthesizing hybrid quantum machine learning and hardware security for EV battery"
 
     # Privacy: without the user's opt-in the topic never reaches the LLM provider.
-    assert dp.expand_queries(topic)[0] == "synthesizing hybrid quantum machine" and calls == []
+    assert dp.expand_queries(topic)[0] == "hybrid quantum machine learning EV battery" and calls == []
 
     assert dp.expand_queries("my project", use_llm=True) == ["quantum ML battery health", "EV battery anomaly detection"]
     assert len(calls) == 1
@@ -48,7 +48,34 @@ def test_expand_queries_uses_llm_only_with_opt_in_then_falls_back(monkeypatch):
 
     monkeypatch.setenv("QUERY_EXPANSION", "llm")
     monkeypatch.setattr(llm, "generate_with_fallback", boom)
-    assert dp.expand_queries(topic, use_llm=True)[0] == "synthesizing hybrid quantum machine"
+    assert dp.expand_queries(topic, use_llm=True)[0] == "hybrid quantum machine learning EV battery"
+
+
+def test_facet_queries_pair_each_method_with_the_application():
+    topic = "synthesizing hybrid quantum machine learning and hardware security for EV battery"
+    assert dp._facet_queries(topic) == [
+        "hybrid quantum machine learning EV battery",
+        "hardware security EV battery",
+        "quantum machine learning battery",
+        "hardware security battery",
+        "quantum machine learning electric vehicle battery",
+        "hardware security electric vehicle battery",
+    ]
+    assert dp._facet_queries("Graph neural networks, transformers for SOH estimation of Li-ion cells")[:3] == [
+        "Graph neural networks SOH estimation Li-ion cells",
+        "transformers SOH estimation Li-ion cells",
+        "Graph neural networks cells",  # 3-word methods keep every word
+    ]
+    assert dp._facet_queries("quantum battery anomaly detection") == []  # no "X for Y": keyword windows instead
+
+
+def test_ai_queries_come_first_and_local_ones_are_kept(monkeypatch):
+    import llm
+
+    monkeypatch.setenv("QUERY_EXPANSION", "llm")
+    monkeypatch.setattr(llm, "generate_with_fallback", lambda prompt: '["quantum ML battery health"]')
+    qs = dp.expand_queries("hybrid quantum machine learning for EV battery", use_llm=True)
+    assert qs[0] == "quantum ML battery health" and "hybrid quantum machine learning EV battery" in qs
 
 def test_lookup_paper_extracts_doi_from_urls(monkeypatch):
     seen = []
@@ -73,10 +100,101 @@ def test_lookup_paper_title_requires_exact_or_prefix_match(monkeypatch):
     assert dp.lookup_paper("Framework for Early Prediction of Lithium-Ion Battery Lifetime")["title"].startswith("Framework")
 
 
+# ---------- CORE + multi-source search ----------
+
+class FakeResp:
+    def __init__(self, status, body=None):
+        self.status_code, self._body = status, body or {}
+
+    def json(self):
+        return self._body
+
+
+CORE_BODY = {"totalHits": 3, "results": [
+    {"id": 1, "title": "Quantum-Enhanced Battery Anomaly Detection in Smart Transportation Systems", "doi": "10.3390/app15179452",
+     "yearPublished": 2025, "abstract": "We detect anomalies...", "authors": [{"name": "Mutua, Alexander"}, {"name": None}],
+     "journals": [{"title": "Applied Sciences"}], "publisher": "MDPI", "links": [{"type": "reader", "url": "https://core.ac.uk/reader/9"}]},
+    {"id": 2, "title": "Joaggi/Incremental-Anomaly-Detection-using-Quantum-Measurements: v1.0.0", "doi": "10.5281/zenodo.7183564"},
+    {"id": 3, "title": "Repository thesis on battery ageing", "doi": None, "yearPublished": 2021, "abstract": "",
+     "authors": [], "journals": [], "publisher": "", "links": [{"type": "download", "url": "https://core.ac.uk/download/1.pdf"}],
+     "downloadUrl": "https://core.ac.uk/download/1.pdf"},
+]}
+
+
+def test_core_maps_papers_and_drops_code_releases(monkeypatch):
+    calls = []
+    monkeypatch.setattr(dp, "get_with_retry", lambda url, **k: (calls.append(k), FakeResp(200, CORE_BODY))[1])
+    monkeypatch.setenv("CORE_API_KEY", "k")
+    papers = dp._discover_core('"NASA" battery: (RUL)', 10)
+    assert [p["title"][:20] for p in papers] == ["Quantum-Enhanced Bat", "Repository thesis on"]
+    assert papers[0] | {"text": None} == {"title": CORE_BODY["results"][0]["title"], "authors": ["Mutua, Alexander"], "year": 2025,
+                                          "doi": "10.3390/app15179452", "text": None, "url": "https://doi.org/10.3390/app15179452",
+                                          "venue": "Applied Sciences", "openalex_id": None}
+    assert papers[1]["url"] == "https://core.ac.uk/download/1.pdf" and papers[1]["venue"] is None
+    assert calls[0]["params"]["q"] == "NASA battery RUL"  # syntax CORE chokes on is removed
+    assert calls[0]["headers"] == {"Authorization": "Bearer k"}
+
+
+def test_core_failure_is_not_fatal(monkeypatch):
+    monkeypatch.setattr(dp, "get_with_retry", lambda url, **k: FakeResp(500))
+    assert dp._discover_core("battery", 10) == []
+
+    def boom(url, **k):
+        raise TimeoutError
+
+    monkeypatch.setattr(dp, "get_with_retry", boom)
+    assert dp._discover_core("battery", 10) == []
+
+
+def test_search_sources_setting(monkeypatch):
+    monkeypatch.delenv("SEARCH_SOURCES", raising=False)
+    assert dp.search_sources() == ["s2", "openalex", "core"]
+    monkeypatch.setenv("SEARCH_SOURCES", " CORE, s2,core,google ")
+    assert dp.search_sources() == ["core", "s2"]
+    monkeypatch.setenv("SEARCH_SOURCES", "nonsense")
+    assert dp.search_sources() == ["s2", "openalex"]
+
+
+def test_search_merges_all_sources_richest_first(monkeypatch):
+    monkeypatch.delenv("SEARCH_SOURCES", raising=False)
+    monkeypatch.setattr(dp, "_discover_s2", lambda q, n: [paper("S2 paper", "10.1/a")])
+    monkeypatch.setattr(dp, "_discover_core", lambda q, n: [paper("Same paper via CORE", "10.1/b"), paper("Core only")])
+    monkeypatch.setattr(dp, "_discover_openalex", lambda q, n: [paper("OpenAlex copy", "10.1/b", oid="W2")])
+    found = dp._search("q", 10)
+    assert [(p["title"], p["source"]) for p in found] == [
+        ("S2 paper", "Semantic Scholar"), ("OpenAlex copy", "OpenAlex"), ("Same paper via CORE", "CORE"), ("Core only", "CORE")]
+    assert [p["title"] for p in dp._dedupe(found)] == ["S2 paper", "OpenAlex copy", "Core only"]
+
+
+def test_search_survives_openalex_budget_but_fails_when_nothing_works(monkeypatch):
+    def no_budget(q, n):
+        raise dp.SearchUnavailable("budget")
+
+    monkeypatch.delenv("SEARCH_SOURCES", raising=False)
+    monkeypatch.setattr(dp, "_discover_openalex", no_budget)
+    monkeypatch.setattr(dp, "_discover_s2", lambda q, n: None)
+    monkeypatch.setattr(dp, "_discover_core", lambda q, n: [paper("Core only")])
+    assert [p["title"] for p in dp._search("q", 5)] == ["Core only"]
+
+    monkeypatch.setattr(dp, "_discover_core", lambda q, n: [])
+    import pytest
+
+    with pytest.raises(dp.SearchUnavailable):
+        dp._search("q", 5)
+
+
+def test_openalex_is_fallback_when_s2_down_even_if_not_listed(monkeypatch):
+    monkeypatch.setenv("SEARCH_SOURCES", "s2")
+    monkeypatch.setattr(dp, "_discover_s2", lambda q, n: None)
+    monkeypatch.setattr(dp, "_discover_openalex", lambda q, n: [paper("From OpenAlex")])
+    assert [p["source"] for p in dp._search("q", 5)] == ["OpenAlex"]
+
+
 # ---------- orchestration (all network + embeddings faked) ----------
 
 def fake_world(monkeypatch, search, refs_by_id, citing, scores):
     monkeypatch.setattr(dp, "_discover_s2", lambda q, n: None)
+    monkeypatch.setattr(dp, "_discover_core", lambda q, n: [])
     monkeypatch.setattr(dp, "_discover_openalex", lambda q, n: [dict(p) for p in search.get(q, [])])
     monkeypatch.setattr(dp, "_openalex_by_ids", lambda ids: [dict(refs_by_id[i]) for i in ids if i in refs_by_id])
     monkeypatch.setattr(dp, "_openalex_citing", lambda oid, n: [dict(p) for p in citing.get(oid, [])])

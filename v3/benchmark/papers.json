@@ -62,11 +62,33 @@
       "datasets": [],
       "dataset_notes": "Own hardware testbed; no public dataset.",
       "indexed": true
+    },
+    {
+      "key": "saleem2024_enernet",
+      "title": "EnerNet: Attention-based dilated CNN-BILSTM for state of health prediction of CS2 prismatic cells in energy systems",
+      "doi": "10.1016/j.electacta.2024.145454",
+      "year": 2024,
+      "venue": "Electrochimica Acta (Elsevier)",
+      "datasets": ["CALCE battery dataset", "NASA PCoE battery dataset"],
+      "dataset_notes": "Added by the user to the benchmark folder (dataset half only: not about quantum ML, so not a search target). 'This research work uses CALCE CS2 and NASA capacity datasets.' DOI read from the PDF.",
+      "indexed": true,
+      "search_target": false
+    },
+    {
+      "key": "severson2019_cyclelife",
+      "title": "Data-driven prediction of battery cycle life before capacity degradation",
+      "doi": "10.1038/s41560-019-0356-8",
+      "year": 2019,
+      "venue": "Nature Energy",
+      "datasets": ["MIT Battery Degradation Dataset"],
+      "dataset_notes": "Added by the user (dataset half only). The paper that created the MIT/Stanford/Toyota dataset; names it only by link: 'The datasets used in this study are available at https://data.matr.io/1'.",
+      "indexed": true,
+      "search_target": false
     }
   ],
   "dataset_aliases": {
     "NASA PCoE battery dataset": ["nasa", "b0005", "b0006", "prognostics center of excellence", "pcoe"],
     "CALCE battery dataset": ["calce"],
-    "MIT Battery Degradation Dataset": ["mit battery", "severson", "124 cells", "mit dataset"]
+    "MIT Battery Degradation Dataset": ["mit battery", "severson", "124 cells", "mit dataset", "data.matr.io", "matr.io"]
   }
 }

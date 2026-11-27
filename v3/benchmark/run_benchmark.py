@@ -22,6 +22,8 @@ from discover_papers import discover_papers_with_queries  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TRUTH = json.loads((HERE / "papers.json").read_text(encoding="utf-8"))
+# Papers kept only for the dataset half (not expected to match the topic) are not search targets.
+TRUTH["papers"] = [p for p in TRUTH["papers"] if p.get("search_target", True)]
 
 
 def norm(s: str | None) -> str:
@@ -39,11 +41,25 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=30)
     ap.add_argument("--no-expand", action="store_true", help="plain topic search, no reranking/expansion")
     ap.add_argument("--topic", default=TRUTH["topic"])
+    ap.add_argument("--ai", action="store_true", help="LLM query expansion (sends the topic to Gemini/Groq)")
     args = ap.parse_args()
 
     t0 = time.time()
-    papers, queries = discover_papers_with_queries(args.topic, args.limit, expand=not args.no_expand)
+    trace: list[dict] = []
+    papers, queries = discover_papers_with_queries(args.topic, args.limit, expand=not args.no_expand, use_llm=args.ai, trace=trace)
     elapsed = time.time() - t0
+
+    # Where were the missed papers lost: never retrieved, or retrieved and ranked out?
+    ranked = sorted(trace, key=lambda p: p.get("relevance") or 0, reverse=True)
+    print("diagnosis (all candidates):")
+    for truth in TRUTH["papers"]:
+        i = next((i for i, p in enumerate(ranked) if paper_matches(p, truth)), None)
+        if i is None:
+            print(f"  never retrieved        {truth['title'][:70]}")
+        else:
+            p = ranked[i]
+            print(f"  candidate #{i + 1:<4} rel {p.get('relevance')}  via {p.get('source', '?')}/{p.get('found_by', '')[:30]}  {truth['title'][:50]}")
+    print(f"  candidates from: { {s: sum(p.get('source') == s for p in trace) for s in ('Semantic Scholar', 'OpenAlex', 'CORE', None)} }\n")
 
     print(f"topic: {args.topic!r}\nqueries: {queries}\nreturned {len(papers)} papers in {elapsed:.0f}s\n")
     hits = []
@@ -56,7 +72,7 @@ def main() -> None:
     indexed = [t for t in TRUTH["papers"] if t["indexed"]]
     found_indexed = sum(1 for t, h in zip(TRUTH["papers"], hits) if t["indexed"] and h is not None)
     print(f"\npaper recall (indexed papers): {found_indexed}/{len(indexed)}")
-    print(f"paper recall (all 6):          {sum(h is not None for h in hits)}/{len(TRUTH['papers'])}")
+    print(f"paper recall (all):            {sum(h is not None for h in hits)}/{len(TRUTH['papers'])}")
 
     print("\nreturned papers:")
     for i, p in enumerate(papers, 1):

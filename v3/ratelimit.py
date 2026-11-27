@@ -26,6 +26,33 @@ def _redis_client():
     return _client
 
 
+_last_call: dict[str, float] = {}
+
+
+def wait_turn(service: str, min_interval_s: float, max_wait_s: float = 30) -> None:
+    """Block until at least `min_interval_s` has passed since the previous call
+    to `service` by any process (e.g. Semantic Scholar: 1 request/second per
+    key). A Redis key with a millisecond TTL acts as the spacing lock; without
+    Redis, spacing is per process. Gives up waiting after max_wait_s (the
+    caller's 429 handling still applies)."""
+    client = _redis_client()
+    deadline = time.monotonic() + max_wait_s
+    if client is not None:
+        try:
+            while not client.set(f"spacing:{service}", 1, nx=True, px=int(min_interval_s * 1000)):
+                if time.monotonic() > deadline:
+                    return
+                ttl_ms = client.pttl(f"spacing:{service}")
+                time.sleep(max(ttl_ms, 20) / 1000)
+            return
+        except Exception:
+            pass  # fail open to per-process spacing
+    gap = _last_call.get(service, 0) + min_interval_s - time.monotonic()
+    if gap > 0:
+        time.sleep(min(gap, max_wait_s))
+    _last_call[service] = time.monotonic()
+
+
 def try_acquire(service: str) -> bool:
     """True if a call to `service` may proceed now."""
     limit = os.environ.get(f"{service.upper()}_RPM")

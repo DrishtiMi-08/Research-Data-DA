@@ -164,8 +164,11 @@ def discover_cached(
 ) -> tuple[list[dict], list[str]]:
     """(papers, search steps taken). Cached per topic + limit + known papers + whether
     the user allowed AI query expansion (the results differ)."""
+    from discover_papers import search_sources
+
     known = sorted(k.strip().lower() for k in (known_papers or []) if k.strip())
-    key = hashlib.sha256(f"v3|{topic.strip().lower()}|{limit}|{'|'.join(known)}|llm={use_llm}".encode()).hexdigest()
+    sources = ",".join(search_sources())  # adding a source must not keep serving old results
+    key = hashlib.sha256(f"v3|{topic.strip().lower()}|{limit}|{'|'.join(known)}|llm={use_llm}|src={sources}".encode()).hexdigest()
     row = session.get(DiscoveryCache, key)
     if row is not None and _now() - row.fetched_at < DISCOVERY_TTL:
         return row.papers["papers"], row.papers["queries"]
