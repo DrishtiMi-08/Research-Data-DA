@@ -9,3 +9,7 @@ COPY . .
 # The embedding model is downloaded on first use into HF_HOME (a volume in compose),
 # so it is fetched once, not on every container start.
 ENV HF_HOME=/data/hf-cache
+# Celery puts the app folder on the import path only while it loads tasks.py;
+# modules imported lazily inside a task (e.g. relevance) failed with
+# "No module named ..." in worker processes. Make /app importable always.
+ENV PYTHONPATH=/app

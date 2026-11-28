@@ -8,7 +8,9 @@ Pipeline (no LLM required):
      the best as seeds.
   4. Citation expansion: fetch the references and the citing works of the
      seeds (OpenAlex), score those too.
-  5. Return the top `limit` by relevance above a minimum score.
+  5. Keep candidates above a minimum relevance; a cross-encoder reorders the
+     best RERANK_POOL against the topic and each of its facets (RERANK=off
+     to disable). Return the top `limit`.
 
 Paper dicts: {"title", "authors", "year", "doi", "text" (abstract), "url",
 "venue", "found_by", "relevance", "openalex_id"}.
@@ -38,6 +40,7 @@ SEED_COUNT = 6                # top candidates whose references/citations we fol
 EXPANSION_PER_SEED = 40       # references + citations fetched per seed
 FEEDBACK_PER_QUERY = 25       # results fetched per extra sub-topic query
 MIN_RELEVANCE = float(os.environ.get("MIN_RELEVANCE", "0.35"))
+RERANK_POOL = int(os.environ.get("RERANK_POOL", "150"))  # best embedding matches the cross-encoder reorders
 
 DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]+", re.IGNORECASE)
 
@@ -315,6 +318,23 @@ def _content(phrase: str) -> list[str]:
     return [w for w in re.findall(r"[A-Za-z][A-Za-z0-9\-]*", phrase) if w.lower() not in META_WORDS | STOPWORDS]
 
 
+def _split_facets(topic: str) -> tuple[list[list[str]], list[str]] | None:
+    """("[methods] for [application]") -> (method word lists, application words)."""
+    links = list(_LINK_RE.finditer(topic))
+    if not links:
+        return None
+    split = links[-1]
+    domain = _content(topic[split.end():])
+    methods = [m for part in _SPLIT_RE.split(topic[:split.start()]) if (m := _content(part))]
+    return (methods, domain) if domain and methods else None
+
+
+def topic_facets(topic: str) -> list[str]:
+    """One phrase per method, paired with the application ("hardware security EV battery")."""
+    split = _split_facets(topic)
+    return [f"{' '.join(m)} {' '.join(split[1])}" for m in split[0]] if split else []
+
+
 def _facet_queries(topic: str, n: int = 6) -> list[str]:
     """LLM-free queries for "[methods] for [application]" descriptions: each
     method paired with the application, then a broader variant (method core +
@@ -322,14 +342,10 @@ def _facet_queries(topic: str, n: int = 6) -> list[str]:
     "hybrid quantum machine learning and hardware security for EV battery" ->
     "hybrid quantum machine learning EV battery", "hardware security EV battery",
     "quantum machine learning battery", ... Returns [] if there is no such split."""
-    links = list(_LINK_RE.finditer(topic))
-    if not links:
+    split = _split_facets(topic)
+    if split is None:
         return []
-    split = links[-1]
-    domain = _content(topic[split.end():])
-    methods = [m for part in _SPLIT_RE.split(topic[:split.start()]) if (m := _content(part))]
-    if not domain or not methods:
-        return []
+    methods, domain = split
     domain_long = " ".join(ABBREVIATIONS.get(w.lower(), w) for w in domain)
     variants = []
     for m in methods:
@@ -467,8 +483,33 @@ def discover_papers_with_queries(
         trace.extend(papers)
     kept =[p for p in papers if p["found_by"] == "added by user" or p["relevance"] >= MIN_RELEVANCE]
     kept.sort(key=lambda p: (p["found_by"] == "added by user", p["relevance"]), reverse=True)
+    if os.environ.get("RERANK", "on").lower() != "off":
+        kept, note = _rerank(topic, kept)
+        if note:
+            steps.append(note)
     steps.append(f"kept {min(len(kept), limit)} of {len(papers)} candidates with relevance >= {MIN_RELEVANCE}")
     return kept[:limit], steps
+
+
+def _rerank(topic: str, ranked: list[dict]) -> tuple[list[dict], str | None]:
+    """Reorder the best RERANK_POOL embedding matches with the cross-encoder,
+    scored against the topic and each facet. Papers the user added stay first.
+    `relevance` (shown to users, used for the threshold) is unchanged. If the
+    model can't load, the embedding order is kept."""
+    user = [p for p in ranked if p["found_by"] == "added by user"]
+    rest = [p for p in ranked if p["found_by"] != "added by user"]
+    pool, tail = rest[:RERANK_POOL], rest[RERANK_POOL:]
+    if len(pool) < 2:
+        return ranked, None
+    try:
+        from relevance import rerank_scores
+
+        scores = rerank_scores([topic, *topic_facets(topic)], pool)
+    except Exception as e:
+        print(f"[discover_papers] reranker unavailable, keeping embedding order: {type(e).__name__}")
+        return ranked, None
+    order = sorted(range(len(pool)), key=lambda i: scores[i], reverse=True)
+    return [*user, *(pool[i] for i in order), *tail], f"reranked the top {len(pool)} with a cross-encoder"
 
 
 def discover_papers(topic: str, limit: int = 10) -> list[dict]:

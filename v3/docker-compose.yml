@@ -23,6 +23,10 @@ x-app: &app
     COOKIE_SECURE: ${COOKIE_SECURE:-false}
     SEARCH_QUOTA_PER_DAY: ${SEARCH_QUOTA_PER_DAY:-20}
     MAX_DOWNLOAD_MB: ${MAX_DOWNLOAD_MB:-2048}
+    # CPU sharing for the ranking models: each worker process gets cores / WORKER_CONCURRENCY
+    # torch threads (TORCH_THREADS overrides); the tokenizer's own thread pool is off.
+    WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+    TOKENIZERS_PARALLELISM: "false"
   volumes:
     - ./downloads:/data/downloads   # downloaded datasets appear in v3/downloads on the host
     - ./uploads:/data/uploads       # PDFs the user uploads
@@ -62,7 +66,7 @@ services:
 
   worker:
     <<: *app
-    command: celery -A tasks:celery_app worker --loglevel=info --concurrency=4
+    command: sh -c "celery -A tasks:celery_app worker --loglevel=info --concurrency=$${WORKER_CONCURRENCY:-4}"
 
 volumes:
   pgdata:

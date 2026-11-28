@@ -1,6 +1,7 @@
 import os
 import time
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 
@@ -35,3 +36,9 @@ class GeminiProvider(LLMProvider):
                 if e.code == 429:
                     raise ProviderUnavailableError(f"Gemini quota exhausted: {e}") from e
                 raise
+            except httpx.TransportError as e:
+                # Dropped connection / timeout (e.g. RemoteProtocolError): retry, then let
+                # the next provider (Groq) take over instead of failing the paper.
+                if attempt == max_attempts - 1:
+                    raise ProviderUnavailableError(f"Gemini unreachable: {type(e).__name__}") from e
+                time.sleep(2**attempt)

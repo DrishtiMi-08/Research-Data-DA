@@ -203,6 +203,8 @@ def fake_world(monkeypatch, search, refs_by_id, citing, scores):
     import relevance
 
     monkeypatch.setattr(relevance, "score_papers", lambda topic, papers: [scores.get(p["title"], 0.1) for p in papers])
+    # Cross-encoder agrees with the embedding order unless a test says otherwise.
+    monkeypatch.setattr(relevance, "rerank_scores", lambda queries, papers: [scores.get(p["title"], 0.1) for p in papers])
 
 
 def test_pipeline_reranks_expands_and_filters(monkeypatch):
@@ -235,6 +237,50 @@ def test_user_known_papers_are_kept_first_even_if_low_score(monkeypatch):
     assert [p["title"] for p in papers][:2] == [known["title"], hit["title"]]
     assert papers[0]["found_by"] == "added by user"
     assert any(s.startswith("known paper not found") for s in steps)
+
+
+def _scored(title, rel, found_by="search"):
+    return {**paper(title), "relevance": rel, "found_by": found_by}
+
+
+def test_rerank_reorders_pool_keeps_user_papers_first_and_tail(monkeypatch):
+    import relevance
+
+    seen = {}
+
+    def fake(queries, papers):
+        seen["queries"] = queries
+        return [{"B": 9.0, "A": 1.0, "C": 5.0}[p["title"]] for p in papers]
+
+    monkeypatch.setattr(relevance, "rerank_scores", fake)
+    monkeypatch.setattr(dp, "RERANK_POOL", 3)
+    ranked = [_scored("Mine", 0.2, "added by user"), _scored("A", 0.9), _scored("B", 0.8), _scored("C", 0.7), _scored("D", 0.6)]
+    out, note = dp._rerank("quantum ML and hardware security for EV battery", ranked)
+    assert [p["title"] for p in out] == ["Mine", "B", "C", "A", "D"]  # D is beyond the pool: kept after it
+    assert seen["queries"] == ["quantum ML and hardware security for EV battery", "quantum ML EV battery", "hardware security EV battery"]
+    assert note == "reranked the top 3 with a cross-encoder"
+    assert [p["relevance"] for p in out[1:4]] == [0.8, 0.7, 0.9]  # displayed relevance is untouched
+
+
+def test_rerank_falls_back_to_embedding_order(monkeypatch):
+    import relevance
+
+    def broken(queries, papers):
+        raise OSError("model download failed")
+
+    monkeypatch.setattr(relevance, "rerank_scores", broken)
+    ranked = [_scored("A", 0.9), _scored("B", 0.8)]
+    assert dp._rerank("t", ranked) == (ranked, None)
+
+
+def test_rerank_can_be_switched_off(monkeypatch):
+    import relevance
+
+    fake_world(monkeypatch, search={"t": [paper("P1"), paper("P2")]}, refs_by_id={}, citing={}, scores={"P1": 0.9, "P2": 0.8})
+    monkeypatch.setattr(relevance, "rerank_scores", lambda q, papers: [0.0 if p["title"] == "P1" else 1.0 for p in papers])
+    assert [p["title"] for p in dp.discover_papers_with_queries("t", limit=5)[0]] == ["P2", "P1"]
+    monkeypatch.setenv("RERANK", "off")
+    assert [p["title"] for p in dp.discover_papers_with_queries("t", limit=5)[0]] == ["P1", "P2"]
 
 
 def test_no_expand_mode_is_plain_search(monkeypatch):

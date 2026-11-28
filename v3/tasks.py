@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from celery import Celery
+from celery.signals import worker_process_init
 from sqlalchemy import func, select, update
 
 from db import SessionLocal
@@ -27,7 +28,30 @@ from registry import (
 from resolve_dataset import contact_info
 
 celery_app = Celery("rdd", broker=os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
-celery_app.conf.update(task_acks_late=True, worker_prefetch_multiplier=1)
+# Loading the two models can take ~1-2 min on a small CPU; Celery's default is to
+# declare a new worker process dead if its start-up takes more than 4 s.
+celery_app.conf.update(task_acks_late=True, worker_prefetch_multiplier=1, worker_proc_alive_timeout=300)
+
+
+@worker_process_init.connect
+def _warm_models(**_):
+    """Load the embedding model and reranker when a worker process starts, so
+    the first search after a restart doesn't wait for them.
+
+    Runs in the process's main thread on purpose: loading torch models in a
+    background thread and then using them from the task's (main) thread gave
+    each process two OpenMP thread pools that spin against each other (one
+    search ran at 1000%+ CPU for 30+ minutes without finishing)."""
+    try:
+        from relevance import _get_model, _get_reranker, limit_threads
+
+        limit_threads()
+        _get_model()
+        if os.environ.get("RERANK", "on").lower() != "off":
+            _get_reranker()
+        print("[tasks] models loaded")
+    except Exception as e:  # the first search will try again
+        print(f"[tasks] model warm-up failed: {type(e).__name__} {getattr(e, 'name', '') or ''}")
 
 
 def _set_job(job_id: str, **values) -> None:

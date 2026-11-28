@@ -42,12 +42,15 @@ def main() -> None:
     ap.add_argument("--no-expand", action="store_true", help="plain topic search, no reranking/expansion")
     ap.add_argument("--topic", default=TRUTH["topic"])
     ap.add_argument("--ai", action="store_true", help="LLM query expansion (sends the topic to Gemini/Groq)")
+    ap.add_argument("--dump", help="write every scored candidate to this JSON file (for offline ranking experiments)")
     args = ap.parse_args()
 
     t0 = time.time()
     trace: list[dict] = []
     papers, queries = discover_papers_with_queries(args.topic, args.limit, expand=not args.no_expand, use_llm=args.ai, trace=trace)
     elapsed = time.time() - t0
+    if args.dump:
+        Path(args.dump).write_text(json.dumps({"topic": args.topic, "candidates": trace}, ensure_ascii=False), encoding="utf-8")
 
     # Where were the missed papers lost: never retrieved, or retrieved and ranked out?
     ranked = sorted(trace, key=lambda p: p.get("relevance") or 0, reverse=True)
